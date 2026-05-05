@@ -13,7 +13,8 @@ const pool = mysql.createPool({
   database: process.env.DB_NAME || 'starkson_db',
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
+  timezone: 'Z',  // Store and retrieve dates in UTC, convert in app as needed
 })
 
 // Test database connection function
@@ -197,6 +198,10 @@ const query = async (table, operation = 'select', options = {}) => {
     throw error
   }
 }
+
+pool.on('connection', (connection) => {
+  connection.query("SET time_zone = '+00:00'")
+})
 
 module.exports = {
   pool,

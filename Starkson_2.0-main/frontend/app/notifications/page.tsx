@@ -372,23 +372,33 @@ export default function NotificationsPage() {
     }
   }
 
-  // Helper function to format time ago
   const timeAgo = (dateString: string) => {
-    const date = new Date(dateString)
-    const now = new Date()
-    const seconds = Math.floor((now.getTime() - date.getTime()) / 1000)
-    
-    if (seconds < 60) return 'just now'
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
-    if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`
-    
-    return date.toLocaleDateString('en-US', { 
-      month: 'short', 
-      day: 'numeric',
-      year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
-    })
+  if (!dateString) return '—'
+  
+  const date = new Date(dateString)
+  if (isNaN(date.getTime())) return '—'
+  
+  const now = new Date()
+  const seconds = Math.floor((now.getTime() - date.getTime()) / 1000)
+
+  // If date is in the future (clock skew / timezone bug), show "just now"
+  // but also log it so you can catch the root cause
+  if (seconds < 0) {
+    console.warn('timeAgo: date is in the future:', dateString, 'parsed as:', date.toISOString(), 'now:', now.toISOString())
+    return 'just now'
   }
+
+  if (seconds < 60) return 'just now'
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
+  if (seconds < 604800) return `${Math.floor(seconds / 86400)}d ago`
+
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+  })
+}
 
   if (!mounted || !user) {
     return (

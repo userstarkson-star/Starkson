@@ -8,11 +8,11 @@ const { authenticate, authorize } = require('../middleware/auth')
 // Philippine time (UTC+8): treat date-only YYYY-MM-DD as that day in Manila for filtering
 function startOfDayPHT(ymd) {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null
-  return new Date(ymd + 'T00:00:00+08:00').toISOString()
+  return ymd + ' 00:00:00'   // pass as-is, MySQL compares in its own timezone
 }
 function endOfDayPHT(ymd) {
   if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null
-  return new Date(ymd + 'T23:59:59.999+08:00').toISOString()
+  return ymd + ' 23:59:59'
 }
 
 // Safely parse details — MySQL may return JSON columns as strings or objects
@@ -36,13 +36,23 @@ function auditLogMatchesSearch(log, searchTerm) {
 
 // Map a raw DB row to the API shape
 function mapLog(l) {
+  // Normalize created_at to a clean UTC ISO string regardless of what mysql2 returns
+  console.log('raw created_at:', l.created_at, typeof l.created_at)
+  let createdAt = l.created_at
+  if (createdAt instanceof Date) {
+    createdAt = createdAt.toISOString()                          // Date object → "...Z"
+  } else if (typeof createdAt === 'string' && !createdAt.endsWith('Z') && !createdAt.includes('+')) {
+    // Bare string like "2025-04-30 15:45:00" with no timezone — treat as PHT
+    createdAt = new Date(createdAt.replace(' ', 'T') + '+08:00').toISOString()
+  }
+
   return {
     id: l.id,
     action: l.action,
     resourceType: l.resource_type,
     resourceId: l.resource_id,
     details: parseDetails(l.details),
-    createdAt: l.created_at,
+    createdAt,   // always a clean "...Z" UTC string
     userName: l.user_fullname || null,
     userUsername: l.user_username || null,
     userId: l.user_id,

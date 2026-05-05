@@ -890,18 +890,7 @@ export default function IncidentDetailsPage() {
               <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-bold text-gray-900">Investigation</h2>
-                  {/* Show edit button only for security_officer and admin when not closed */}
-                  {canEditInvestigation && (
-                    <button
-                      onClick={openInvestigationModal}
-                      className="text-xs text-blue-600 hover:text-blue-700 font-medium px-2 py-1 rounded hover:bg-blue-50 transition-colors"
-                    >
-                      {(incident as any).rootCause || (incident as any).root_cause ||
-                       (incident as any).resolutionSummary || (incident as any).resolution_summary
-                        ? 'Edit'
-                        : 'Add'}
-                    </button>
-                  )}
+              
                 </div>
                 <div className="space-y-4">
                   <div>

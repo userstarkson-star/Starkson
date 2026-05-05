@@ -78,20 +78,43 @@ const generateTicketNumber = async (branchAcronym) => {
   return `${branchAcronym}-${String(nextSeq).padStart(6, '0')}`
 }
 
-// Calculate SLA due date
+// Calculate SLA due date - FIXED: Simple and accurate
 const calculateSLADue = async (priority) => {
-  const sla = await query('sla_config', 'select', {
-    filters: [
-      { column: 'priority', value: priority },
-      { column: 'is_active', value: 1 }
-    ],
-    single: true
-  })
-  if (!sla) return null
+  try {
+    const sla = await query('sla_config', 'select', {
+      filters: [
+        { column: 'priority', value: priority },
+        { column: 'is_active', value: 1 }
+      ],
+      single: true
+    })
+    
+    if (!sla) {
+      console.log(`⚠️ No SLA config found for priority: ${priority}`)
+      return null
+    }
 
-  const dueDate = new Date()
-  dueDate.setHours(dueDate.getHours() + sla.resolution_time_hours)
-  return dueDate.toISOString()
+    // Simple calculation: current time + resolution hours
+    const now = new Date()
+    const dueDate = new Date(now.getTime() + (sla.resolution_time_hours * 60 * 60 * 1000))
+    
+    // Format for MySQL
+    const year = dueDate.getFullYear()
+    const month = String(dueDate.getMonth() + 1).padStart(2, '0')
+    const day = String(dueDate.getDate()).padStart(2, '0')
+    const hours = String(dueDate.getHours()).padStart(2, '0')
+    const minutes = String(dueDate.getMinutes()).padStart(2, '0')
+    const seconds = String(dueDate.getSeconds()).padStart(2, '0')
+    
+    const dueDateString = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
+    
+    console.log(`📅 SLA: ${priority} | ${sla.resolution_time_hours}h | Due: ${dueDateString}`)
+    
+    return dueDateString
+  } catch (error) {
+    console.error('Error calculating SLA due date:', error)
+    return null
+  }
 }
 
 // IMPORTANT: Place more specific routes BEFORE parameterized routes
@@ -295,6 +318,40 @@ router.get('/', authenticate, async (req, res) => {
           }
         }
 
+        // Calculate SLA status in real-time - FIXED
+        let slaStatus = 'no_sla'
+        let slaTimeRemaining = null
+        let slaTimeRemainingText = 'No SLA assigned'
+
+        if (ticket.sla_due && !['resolved', 'closed', 'converted_to_incident'].includes(ticket.status)) {
+          const now = new Date()
+          const dueDate = new Date(ticket.sla_due)
+          const remainingMs = dueDate.getTime() - now.getTime()
+          
+          if (remainingMs < 0) {
+            slaStatus = 'breached'
+            const overdueHours = Math.floor(Math.abs(remainingMs) / (60 * 60 * 1000))
+            const overdueMinutes = Math.floor((Math.abs(remainingMs) % (60 * 60 * 1000)) / (60 * 1000))
+            slaTimeRemainingText = `Overdue by ${overdueHours}h ${overdueMinutes}m`
+            slaTimeRemaining = -remainingMs
+          } else {
+            const remainingHours = Math.floor(remainingMs / (60 * 60 * 1000))
+            const remainingMinutes = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000))
+            
+            if (remainingHours < 1) {
+              slaStatus = 'critical'
+              slaTimeRemainingText = `${remainingMinutes} minutes remaining`
+            } else if (remainingHours < 4) {
+              slaStatus = 'warning'
+              slaTimeRemainingText = `${remainingHours}h ${remainingMinutes}m remaining`
+            } else {
+              slaStatus = 'active'
+              slaTimeRemainingText = `${remainingHours}h ${remainingMinutes}m remaining`
+            }
+            slaTimeRemaining = remainingMs
+          }
+        }
+        
         return {
           ...ticket,
           request_type: ticket.request_type,
@@ -314,7 +371,10 @@ router.get('/', authenticate, async (req, res) => {
           createdByName,
           assignedToName,
           convertedIncidentId,
-          convertedIncidentNumber
+          convertedIncidentNumber,
+          slaStatus,
+          slaTimeRemaining,
+          slaTimeRemainingText
         }
       })
     )
@@ -421,6 +481,40 @@ router.get('/:id', authenticate, async (req, res) => {
       ]
     });
 
+    // Calculate SLA status in real-time - FIXED
+    let slaStatus = 'no_sla'
+    let slaTimeRemaining = null
+    let slaTimeRemainingText = 'No SLA assigned'
+    
+    if (ticket.sla_due && !['resolved', 'closed', 'converted_to_incident'].includes(ticket.status)) {
+      const now = new Date()
+      const dueDate = new Date(ticket.sla_due)
+      const remainingMs = dueDate.getTime() - now.getTime()
+      
+      if (remainingMs < 0) {
+        slaStatus = 'breached'
+        const overdueHours = Math.floor(Math.abs(remainingMs) / (60 * 60 * 1000))
+        const overdueMinutes = Math.floor((Math.abs(remainingMs) % (60 * 60 * 1000)) / (60 * 1000))
+        slaTimeRemainingText = `Overdue by ${overdueHours}h ${overdueMinutes}m`
+        slaTimeRemaining = -remainingMs
+      } else {
+        const remainingHours = Math.floor(remainingMs / (60 * 60 * 1000))
+        const remainingMinutes = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000))
+        
+        if (remainingHours < 1) {
+          slaStatus = 'critical'
+          slaTimeRemainingText = `${remainingMinutes} minutes remaining`
+        } else if (remainingHours < 4) {
+          slaStatus = 'warning'
+          slaTimeRemainingText = `${remainingHours}h ${remainingMinutes}m remaining`
+        } else {
+          slaStatus = 'active'
+          slaTimeRemainingText = `${remainingHours}h ${remainingMinutes}m remaining`
+        }
+        slaTimeRemaining = remainingMs
+      }
+    }
+
     res.json({
       ...ticket,
       request_type: ticket.request_type,
@@ -471,7 +565,10 @@ router.get('/:id', authenticate, async (req, res) => {
         filePath: a.file_path,
         uploadedBy: a.uploaded_by,
         createdAt: a.created_at
-      }))
+      })),
+      slaStatus,
+      slaTimeRemaining,
+      slaTimeRemainingText
     })
   } catch (error) {
     console.error('Get ticket error:', error)
@@ -541,7 +638,10 @@ router.post('/', authenticate, authorize('user', 'admin'), async (req, res) => {
     }
 
     const ticketNumber = await generateTicketNumber(branchAcronym)
+    
+    // Calculate SLA due date
     const slaDue = await calculateSLADue(normalizedPriority)
+    console.log(`📅 SLA Due Date calculated: ${slaDue} for priority ${normalizedPriority}`)
 
     const assignedToId = await findITSupportUser()
     console.log('🔍 Assignment check:', { assignedToId, ticketNumber, priority: normalizedPriority })
@@ -577,7 +677,7 @@ router.post('/', authenticate, authorize('user', 'admin'), async (req, res) => {
 
     console.log('✅ Direct SQL Insert result:', insertResult)
 
-    const selectSql = `SELECT id, ticket_number, priority, assigned_to, status FROM tickets WHERE id = ?`
+    const selectSql = `SELECT id, ticket_number, priority, assigned_to, status, sla_due FROM tickets WHERE id = ?`
     const selectResult = await runQuery(selectSql, [ticketId])
     const createdTicket = selectResult[0]
 
@@ -586,7 +686,8 @@ router.post('/', authenticate, authorize('user', 'admin'), async (req, res) => {
       ticketNumber: createdTicket?.ticket_number,
       priority: createdTicket?.priority,
       assigned_to: createdTicket?.assigned_to,
-      status: createdTicket?.status
+      status: createdTicket?.status,
+      sla_due: createdTicket?.sla_due
     })
 
     const auditPayload = {
@@ -600,7 +701,8 @@ router.post('/', authenticate, authorize('user', 'admin'), async (req, res) => {
         request_type: requestType,
         priority: normalizedPriority,
         branch_acronym: branchAcronym,
-        assigned_to: assignedToId
+        assigned_to: assignedToId,
+        sla_due: slaDue
       })
     }
     await query('audit_logs', 'insert', { data: auditPayload })
@@ -651,7 +753,8 @@ router.post('/', authenticate, authorize('user', 'admin'), async (req, res) => {
       priority: createdTicket?.priority,
       assignedTo: createdTicket?.assigned_to || null,
       assigned: !!createdTicket?.assigned_to,
-      status: createdTicket?.status
+      status: createdTicket?.status,
+      slaDue: createdTicket?.sla_due
     })
   } catch (error) {
     console.error('❌ Create ticket error:', error)
@@ -712,6 +815,13 @@ router.put('/:id', authenticate, async (req, res) => {
       if (priority !== undefined && priority !== null)       updateData.priority        = priority
       if (affectedSystem !== undefined)                      updateData.affected_system = affectedSystem ?? null
 
+      // Recalculate SLA if priority changed
+      if (priority && priority !== ticket.priority) {
+        const newSlaDue = await calculateSLADue(priority)
+        if (newSlaDue) updateData.sla_due = newSlaDue
+        console.log(`🔄 Priority changed from ${ticket.priority} to ${priority}, SLA recalculated to ${newSlaDue}`)
+      }
+
       await query('tickets', 'update', {
         filters: [{ column: 'id', value: req.params.id }],
         data: updateData
@@ -758,7 +868,6 @@ router.put('/:id', authenticate, async (req, res) => {
 
       if (title !== undefined && title !== null)             updateData.title           = title
       if (description !== undefined && description !== null) updateData.description     = description
-      if (priority !== undefined && priority !== null)       updateData.priority        = priority
       if (affectedSystem !== undefined)                      updateData.affected_system = affectedSystem ?? null
 
       if (status !== undefined && status !== null) {
@@ -772,9 +881,14 @@ router.put('/:id', authenticate, async (req, res) => {
       }
 
       // Recalculate SLA if priority changed
-      if (priority) {
+      if (priority && priority !== ticket.priority) {
+        updateData.priority = priority
         const newSlaDue = await calculateSLADue(priority)
         if (newSlaDue) updateData.sla_due = newSlaDue
+        console.log(`🔄 Priority changed from ${ticket.priority} to ${priority}, SLA recalculated to ${newSlaDue}`)
+      } else if (priority && priority === ticket.priority) {
+        // Keep existing priority
+        updateData.priority = priority
       }
 
       console.log('📝 Updating ticket', req.params.id, 'with:', updateData)
@@ -1277,7 +1391,7 @@ router.delete('/:id', authenticate, async (req, res) => {
 router.get('/:id/status', authenticate, async (req, res) => {
   try {
     const ticket = await query('tickets', 'select', {
-      select: 'status',
+      select: 'status, sla_due',
       filters: [{ column: 'id', value: req.params.id }],
       single: true
     })
@@ -1286,7 +1400,19 @@ router.get('/:id/status', authenticate, async (req, res) => {
       return res.status(404).json({ message: 'Ticket not found' })
     }
 
-    res.json({ status: ticket.status })
+    // Calculate real-time SLA status - FIXED
+    let slaStatus = 'no_sla'
+    if (ticket.sla_due && !['resolved', 'closed', 'converted_to_incident'].includes(ticket.status)) {
+      const now = new Date()
+      const dueDate = new Date(ticket.sla_due)
+      slaStatus = dueDate.getTime() < now.getTime() ? 'breached' : 'active'
+    }
+
+    res.json({ 
+      status: ticket.status,
+      slaStatus,
+      slaDue: ticket.sla_due
+    })
   } catch (error) {
     console.error('Get status error:', error)
     res.status(500).json({ message: 'Server error' })
@@ -1308,7 +1434,7 @@ router.get('/debug/table-structure', authenticate, async (req, res) => {
     `, []);
 
     const sampleTickets = await query('tickets', 'select', {
-      select: 'id, ticket_number, priority',
+      select: 'id, ticket_number, priority, sla_due, created_at',
       orderBy: { column: 'created_at', ascending: false },
       limit: 5
     });
@@ -1316,49 +1442,10 @@ router.get('/debug/table-structure', authenticate, async (req, res) => {
     res.json({
       table_columns: columns,
       sample_tickets: sampleTickets,
-      note: "Check if 'priority' column exists and what values are stored"
+      note: "Check if 'priority' and 'sla_due' columns exist"
     });
   } catch (error) {
     console.error('Debug table structure error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// DEBUG: Check tickets table structure and existing data
-router.get('/debug/tickets-schema', authenticate, async (req, res) => {
-  try {
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Forbidden' });
-    }
-
-    const columns = await runQuery(`
-      SELECT COLUMN_NAME, DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT
-      FROM INFORMATION_SCHEMA.COLUMNS
-      WHERE TABLE_NAME = 'tickets'
-      ORDER BY ORDINAL_POSITION
-    `, []);
-
-    const latestTickets = await runQuery(`
-      SELECT id, ticket_number, priority, created_at
-      FROM tickets
-      ORDER BY created_at DESC
-      LIMIT 5
-    `, []);
-
-    const triggers = await runQuery(`
-      SELECT TRIGGER_NAME, EVENT_MANIPULATION, EVENT_OBJECT_TABLE, ACTION_STATEMENT
-      FROM INFORMATION_SCHEMA.TRIGGERS
-      WHERE EVENT_OBJECT_TABLE = 'tickets'
-    `, []);
-
-    res.json({
-      columns: columns,
-      latest_tickets: latestTickets,
-      triggers: triggers,
-      note: "Check if the priority column exists and what values are being stored"
-    });
-  } catch (error) {
-    console.error('Debug error:', error);
     res.status(500).json({ error: error.message });
   }
 });

@@ -42,7 +42,6 @@ const TICKET_STATUSES_DEFAULT = [
   'Waiting for User',
   'Resolved',
   'Closed',
-  'Converted to Incident',
 ]
 
 const PRIORITIES_DEFAULT = [

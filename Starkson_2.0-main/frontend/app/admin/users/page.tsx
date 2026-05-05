@@ -46,7 +46,8 @@ export default function AdminUsersPage() {
   const [page, setPage] = useState(1)
   const [userToDelete, setUserToDelete] = useState<UserRow | null>(null)
   const [deleting, setDeleting] = useState(false)
-
+  const [editingStatus, setEditingStatus] = useState<string | null>(null)
+  const [newStatus, setNewStatus] = useState<string>('')
   const { branches, realBranches, ALL_BRANCHES_ACRONYM } = useBranches()
 
   useEffect(() => {
@@ -119,6 +120,18 @@ export default function AdminUsersPage() {
     }
   }
 
+  const handleUpdateStatus = async (userId: string) => {
+  if (!newStatus) return
+  try {
+    await api.put(`/users/${userId}/status`, { status: newStatus })
+    setEditingStatus(null)
+    fetchUsers()
+  } catch (e) {
+    console.error('Failed to update status:', e)
+    alert('Failed to update status')
+  }
+}
+
   const handleOpenBranchEdit = (u: UserRow) => {
     if (u.role === 'admin') return
     setEditingBranches(u.id)
@@ -139,31 +152,24 @@ export default function AdminUsersPage() {
   }
 
   const handleUpdateBranches = async (userId: string) => {
-    if (editingBranchAcronyms.length === 0) {
-      alert('Please assign at least one branch or All Branches.')
-      return
-    }
-    setSavingBranches(true)
-    try {
-      // Clean up the branch acronyms - if ALL is selected, send only ALL
-      const branchesToSend = editingBranchAcronyms.includes(ALL_BRANCHES_ACRONYM)
-        ? [ALL_BRANCHES_ACRONYM]
-        : editingBranchAcronyms
+  setSavingBranches(true)
+  try {
+    const branchesToSend = editingBranchAcronyms.includes(ALL_BRANCHES_ACRONYM)
+      ? [ALL_BRANCHES_ACRONYM]
+      : editingBranchAcronyms
 
-      await api.put(`/users/${userId}/branches`, {
-        branchAcronyms: branchesToSend,
-      })
-      setEditingBranches(null)
-      
-      // Refresh users and ensure they're sorted
-      await fetchUsers()
-    } catch (e) {
-      console.error('Failed to update branches:', e)
-      alert('Failed to update branches')
-    } finally {
-      setSavingBranches(false)
-    }
+    await api.put(`/users/${userId}/branches`, {
+      branchAcronyms: branchesToSend,
+    })
+    setEditingBranches(null)
+    await fetchUsers()
+  } catch (e) {
+    console.error('Failed to update branches:', e)
+    alert('Failed to update branches')
+  } finally {
+    setSavingBranches(false)
   }
+}
 
   const handleDeleteUser = async (userId: string) => {
     if (!userToDelete || userToDelete.id !== userId) return
@@ -595,9 +601,36 @@ export default function AdminUsersPage() {
                         )}
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`inline-flex items-center px-3 py-1 rounded-lg text-xs font-semibold border ${getStatusBadgeColor(u.status ?? 'active')}`}>
-                          {u.status || 'active'}
-                        </span>
+                        {editingStatus === u.id ? (
+                          <select
+                            value={newStatus}
+                            onChange={(e) => setNewStatus(e.target.value)}
+                            className="w-full max-w-[160px] px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 cursor-pointer shadow-sm"
+                          >
+                            <option value="active">active</option>
+                            <option value="inactive">inactive</option>
+                          </select>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <span className={`inline-flex items-center px-3 py-1 rounded-lg text-xs font-semibold border ${getStatusBadgeColor(u.status ?? 'active')}`}>
+                              {u.status || 'active'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStatus(u.id)
+                                setNewStatus(u.status || 'active')
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors"
+                              title="Edit status"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                              </svg>
+                              Edit
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="px-6 py-4">
                         {editingRole === u.id ? (
@@ -613,6 +646,27 @@ export default function AdminUsersPage() {
                             </button>
                             <button
                               onClick={() => setEditingRole(null)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-all"
+                            >
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                              </svg>
+                              Cancel
+                            </button>
+                          </div>
+                        ) : editingStatus === u.id ? (
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleUpdateStatus(u.id)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition-all hover:shadow"
+                            >
+                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                              </svg>
+                              Save
+                            </button>
+                            <button
+                              onClick={() => setEditingStatus(null)}
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-all"
                             >
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

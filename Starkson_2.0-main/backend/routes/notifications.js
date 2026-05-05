@@ -88,17 +88,20 @@ router.get('/', authenticate, async (req, res) => {
       }
 
       return {
-        id: notification.id,
-        type: displayType,
-        notificationType: rawType,
-        title: notification.title,
-        message: notification.message,
-        resourceType: notification.resource_type,
-        resourceId: notification.resource_id,
-        link: link,
-        isRead: notification.is_read,
-        createdAt: notification.created_at
-      }
+      id: notification.id,
+      type: displayType,
+      notificationType: rawType,
+      title: notification.title,
+      message: notification.message,
+      resourceType: notification.resource_type,
+      resourceId: notification.resource_id,
+      link: link,
+      isRead: notification.is_read,
+      // ← normalize here
+      createdAt: notification.created_at instanceof Date
+        ? notification.created_at.toISOString()
+        : notification.created_at
+    }
     })
 
     // Re-sort after mapping to guarantee correct order regardless of timezone format differences

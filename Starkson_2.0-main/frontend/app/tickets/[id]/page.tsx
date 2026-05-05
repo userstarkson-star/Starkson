@@ -248,7 +248,6 @@ export default function TicketDetailsPage() {
       'Waiting for User',
       'Resolved',
       'Closed',
-      'Converted to Incident'
     ];
     
     const defaultStatuses: string[] = [];
@@ -1337,107 +1336,113 @@ export default function TicketDetailsPage() {
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y min-h-[88px]"
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 bg-white text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y min-h-[88px] disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
                     rows={3}
-                    placeholder="Add a comment..."
-                    disabled={uploadingFiles}
+                    placeholder={['resolved', 'closed'].includes(ticket.status) ? 'This ticket is closed — comments are disabled.' : 'Add a comment...'}
+                    disabled={uploadingFiles || ['resolved', 'closed'].includes(ticket.status)}
                   />
                   
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Attach Files</label>
-                    <input
-                      type="file"
-                      multiple
-                      onChange={handleFileChange}
-                      onKeyDown={(e) => e.preventDefault()}
-                      className="block w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 file:transition-colors"
-                      accept="image/*,.pdf,.doc,.docx,.txt,.log,.csv"
-                      disabled={uploadingFiles}
-                    />
-                    <p className="text-xs text-gray-500 mt-1.5">Images, PDF, DOC, DOCX, TXT, LOG, CSV (max 10MB per file)</p>
-                    
-                    {selectedFiles.length > 0 && (
-                      <div className="mt-3 space-y-2">
-                        {selectedFiles.map((file, index) => {
-                          const fileStatus = fileUploadStatus[index]
-                          const isImage = file.type.startsWith('image/')
-                          
-                          return (
-                            <div key={index} className={`flex items-center justify-between p-3 rounded-xl text-sm border ${
-                              fileStatus?.status === 'success' ? 'bg-green-50 border-green-200' :
-                              fileStatus?.status === 'error' ? 'bg-red-50 border-red-200' :
-                              fileStatus?.status === 'uploading' ? 'bg-blue-50 border-blue-200' :
-                              'bg-gray-50 border-gray-200'
-                            }`}>
-                              <div className="flex items-center gap-2 flex-1 min-w-0">
-                                {isImage && (
-                                  <img
-                                    src={URL.createObjectURL(file)}
-                                    alt={file.name}
-                                    className="w-8 h-8 object-cover rounded"
-                                  />
-                                )}
-                                <div className="flex-1 min-w-0">
-                                  <span className="text-gray-700 truncate block">{file.name}</span>
-                                  {fileStatus && (
-                                    <span className={`text-xs ${
-                                      fileStatus.status === 'success' ? 'text-green-600' :
-                                      fileStatus.status === 'error' ? 'text-red-600' :
-                                      'text-blue-600'
-                                    }`}>
-                                      {fileStatus.status === 'uploading' && '⏳ Uploading...'}
-                                      {fileStatus.status === 'success' && '✅ Uploaded successfully'}
-                                      {fileStatus.status === 'error' && `❌ ${fileStatus.message || 'Upload failed'}`}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs text-gray-500">{(file.size / 1024).toFixed(2)} KB</span>
-                                {!uploadingFiles && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      removeFile(index)
-                                      setFileUploadStatus(prev => {
-                                        const newStatus = { ...prev }
-                                        delete newStatus[index]
-                                        return newStatus
-                                      })
-                                    }}
-                                    className="text-red-600 hover:text-red-800 text-xs"
-                                  >
-                                    Remove
-                                  </button>
+                  {!['resolved', 'closed'].includes(ticket.status) && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Attach Files</label>
+                  <input
+                    type="file"
+                    multiple
+                    onChange={handleFileChange}
+                    onKeyDown={(e) => e.preventDefault()}
+                    className="block w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 file:transition-colors"
+                    accept="image/*,.pdf,.doc,.docx,.txt,.log,.csv"
+                    disabled={uploadingFiles}
+                  />
+                  <p className="text-xs text-gray-500 mt-1.5">Images, PDF, DOC, DOCX, TXT, LOG, CSV (max 10MB per file)</p>
+
+                  {selectedFiles.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {selectedFiles.map((file, index) => {
+                        const fileStatus = fileUploadStatus[index]
+                        const isImage = file.type.startsWith('image/')
+                        return (
+                          <div key={index} className={`flex items-center justify-between p-3 rounded-xl text-sm border ${
+                            fileStatus?.status === 'success' ? 'bg-green-50 border-green-200' :
+                            fileStatus?.status === 'error' ? 'bg-red-50 border-red-200' :
+                            fileStatus?.status === 'uploading' ? 'bg-blue-50 border-blue-200' :
+                            'bg-gray-50 border-gray-200'
+                          }`}>
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              {isImage && (
+                                <img src={URL.createObjectURL(file)} alt={file.name} className="w-8 h-8 object-cover rounded" />
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <span className="text-gray-700 truncate block">{file.name}</span>
+                                {fileStatus && (
+                                  <span className={`text-xs ${
+                                    fileStatus.status === 'success' ? 'text-green-600' :
+                                    fileStatus.status === 'error' ? 'text-red-600' :
+                                    'text-blue-600'
+                                  }`}>
+                                    {fileStatus.status === 'uploading' && '⏳ Uploading...'}
+                                    {fileStatus.status === 'success' && '✅ Uploaded successfully'}
+                                    {fileStatus.status === 'error' && `❌ ${fileStatus.message || 'Upload failed'}`}
+                                  </span>
                                 )}
                               </div>
                             </div>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {hasRole(user, 'it_support', 'admin') && (
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isInternal}
-                        onChange={(e) => setIsInternal(e.target.checked)}
-                        className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                        disabled={uploadingFiles}
-                      />
-                      <span className="text-sm text-gray-600">Internal note (not visible to user)</span>
-                    </label>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-gray-500">{(file.size / 1024).toFixed(2)} KB</span>
+                              {!uploadingFiles && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    removeFile(index)
+                                    setFileUploadStatus(prev => {
+                                      const newStatus = { ...prev }
+                                      delete newStatus[index]
+                                      return newStatus
+                                    })
+                                  }}
+                                  className="text-red-600 hover:text-red-800 text-xs"
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
                   )}
-                  <button 
-                    type="submit" 
+                </div>
+              )}
+
+              {hasRole(user, 'it_support', 'admin') && !['resolved', 'closed'].includes(ticket.status) && (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isInternal}
+                    onChange={(e) => setIsInternal(e.target.checked)}
+                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                     disabled={uploadingFiles}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-colors"
-                  >
-                    {uploadingFiles ? 'Posting...' : 'Add Comment'}
-                  </button>
-                </form>
+                  />
+                  <span className="text-sm text-gray-600">Internal note (not visible to user)</span>
+                </label>
+              )}
+
+              {['resolved', 'closed'].includes(ticket.status) ? (
+                <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 text-sm text-gray-500">
+                  <svg className="w-4 h-4 text-gray-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                  This ticket is {ticket.status} — no further comments can be added.
+                </div>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={uploadingFiles}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm transition-colors"
+                >
+                  {uploadingFiles ? 'Posting...' : 'Add Comment'}
+                </button>
+              )}                </form>
               </div>
 
               {ticket.attachments && ticket.attachments.length > 0 && (

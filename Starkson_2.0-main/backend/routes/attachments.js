@@ -449,9 +449,78 @@ router.post(
           user_id: req.user.id,
           resource_type: recordType,
           resource_id: recordId,
-          details: JSON.stringify({ filename: file.originalname, size: file.size }) // ✅ Convert to string
+          details: JSON.stringify({ filename: file.originalname, size: file.size })
         }
       });
+
+      // ── Attachment Notifications (tickets only) ─────────────────────────────
+      if (recordType === 'ticket') {
+        try {
+          const ticket = await query('tickets', 'select', {
+            filters: [{ column: 'id', value: recordId }],
+            single: true
+          });
+
+          if (ticket) {
+            const uploaderRole = req.user.role;
+
+            if (uploaderRole === 'user') {
+              // Notify the assigned IT staff
+              if (ticket.assigned_to) {
+                await query('notifications', 'insert', {
+                  data: {
+                    user_id: ticket.assigned_to,
+                    type: 'TICKET_ATTACHMENT',
+                    title: 'New attachment uploaded',
+                    message: `A user has uploaded an attachment on ticket ${ticket.ticket_number}`,
+                    resource_type: 'ticket',
+                    resource_id: recordId
+                  }
+                });
+              }
+
+              // Notify all active admins (exclude the already-notified assigned IT staff)
+              const admins = await runQuery(
+                `SELECT id FROM users WHERE status = 'active' AND role = 'admin' AND id != ?`,
+                [ticket.assigned_to || req.user.id]
+              );
+              for (const admin of (admins || [])) {
+                await query('notifications', 'insert', {
+                  data: {
+                    user_id: admin.id,
+                    type: 'TICKET_ATTACHMENT',
+                    title: 'New attachment uploaded',
+                    message: `A user has uploaded an attachment on ticket ${ticket.ticket_number}`,
+                    resource_type: 'ticket',
+                    resource_id: recordId
+                  }
+                });
+              }
+
+            } else {
+              // Uploader is IT staff or admin — notify the ticket creator
+              if (ticket.created_by && ticket.created_by !== req.user.id) {
+                const staffLabel = uploaderRole === 'admin' ? 'An admin' : 'The IT staff';
+                await query('notifications', 'insert', {
+                  data: {
+                    user_id: ticket.created_by,
+                    type: 'TICKET_ATTACHMENT',
+                    title: 'New attachment on your ticket',
+                    message: `${staffLabel} added an attachment on ticket ${ticket.ticket_number}`,
+                    resource_type: 'ticket',
+                    resource_id: recordId
+                  }
+                });
+              }
+            }
+          }
+        } catch (notifError) {
+          // Don't fail the upload if notifications error out
+          console.error('⚠️ [ATTACHMENT] Notification error (non-fatal):', notifError.message);
+        }
+      }
+      // ───────────────────────────────────────────────────────────────────────
+
       console.log('✅ [ATTACHMENT] Upload completed successfully');
       res.status(201).json({ message: 'File uploaded', attachmentId: result.id });
       

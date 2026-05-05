@@ -1,8 +1,8 @@
 const express = require('express')
 const router = express.Router()
-const { query } = require('../config/database')
 const { authenticate, authorize } = require('../middleware/auth')
 const { getValidAcronyms } = require('../lib/branches')
+const { query, runQuery } = require('../config/database')
 
 // Get security officers only (for convert-to-incident assignment; it_support and admin)
 router.get('/security-officers', authenticate, authorize('it_support', 'security_officer', 'admin'), async (req, res) => {
@@ -142,6 +142,17 @@ router.put('/:id/role', authenticate, authorize('admin'), async (req, res) => {
       }
     })
 
+    await query('notifications', 'insert', {
+      data: {
+        user_id: req.params.id,
+        type: 'role_updated',
+        title: 'Account Role Updated',
+        message: `Your account role has been updated from "${existing.role}" to "${role}".`,
+        is_read: false,
+        created_at: new Date().toISOString()
+      }
+    })
+
     res.json({ message: 'User role updated' })
   } catch (error) {
     console.error('Update user role error:', error)
@@ -159,7 +170,7 @@ router.put('/:id/branches', authenticate, authorize('admin'), async (req, res) =
       : []
 
     const existing = await query('users', 'select', {
-      select: 'id, role',
+      select: 'id, role, branch_acronyms',
       filters: [{ column: 'id', value: req.params.id }],
       single: true
     })
@@ -175,6 +186,22 @@ router.put('/:id/branches', authenticate, authorize('admin'), async (req, res) =
     await query('users', 'update', {
       data: { branch_acronyms: normalized.join(','), updated_at: new Date().toISOString() },
       filters: [{ column: 'id', value: req.params.id }]
+    })
+
+    const previousBranches = typeof existing.branch_acronyms === 'string' && existing.branch_acronyms.trim()
+      ? existing.branch_acronyms
+      : '(none)'
+    const newBranches = normalized.length ? normalized.join(', ') : '(none)'
+
+    await query('notifications', 'insert', {
+      data: {
+        user_id: req.params.id,
+        type: 'branches_updated',
+        title: 'Branch Assignment Updated',
+        message: `Your branch assignment has been updated from "${previousBranches}" to "${newBranches}".`,
+        is_read: false,
+        created_at: new Date().toISOString()
+      }
     })
 
     res.json({ message: 'User branches updated' })
@@ -193,6 +220,16 @@ router.put('/:id/status', authenticate, authorize('admin'), async (req, res) => 
       return res.status(400).json({ message: 'Invalid status' })
     }
 
+    const existing = await query('users', 'select', {
+      select: 'id, status',
+      filters: [{ column: 'id', value: req.params.id }],
+      single: true
+    })
+
+    if (!existing) {
+      return res.status(404).json({ message: 'User not found' })
+    }
+
     await query('users', 'update', {
       data: { status, updated_at: new Date().toISOString() },
       filters: [{ column: 'id', value: req.params.id }]
@@ -204,7 +241,18 @@ router.put('/:id/status', authenticate, authorize('admin'), async (req, res) => 
         user_id: req.user.id,
         resource_type: 'user',
         resource_id: req.params.id,
-        details: JSON.stringify({ status })
+        details: JSON.stringify({ previousStatus: existing.status, status })
+      }
+    })
+
+    await query('notifications', 'insert', {
+      data: {
+        user_id: req.params.id,
+        type: 'status_updated',
+        title: 'Account Status Updated',
+        message: `Your account status has been updated from "${existing.status}" to "${status}".`,
+        is_read: false,
+        created_at: new Date().toISOString()
       }
     })
 
@@ -220,7 +268,7 @@ router.delete('/:id', authenticate, authorize('admin'), async (req, res) => {
   try {
     const targetId = req.params.id
 
-    if (targetId === req.user.id) {
+    if (String(targetId) === String(req.user.id)) {
       return res.status(400).json({ message: 'You cannot delete your own account' })
     }
 
@@ -234,28 +282,40 @@ router.delete('/:id', authenticate, authorize('admin'), async (req, res) => {
       return res.status(404).json({ message: 'User not found' })
     }
 
-    await query('users', 'delete', {
-      filters: [{ column: 'id', value: targetId }]
-    })
+    // Disable FK checks, delete everything, re-enable — safest approach
+    await runQuery(`SET FOREIGN_KEY_CHECKS = 0`)
 
+    await runQuery(`DELETE FROM notifications WHERE user_id = ?`, [targetId])
+    await runQuery(`UPDATE tickets SET created_by = NULL WHERE created_by = ?`, [targetId])
+    await runQuery(`UPDATE tickets SET assigned_to = NULL WHERE assigned_to = ?`, [targetId])
+    await runQuery(`UPDATE incidents SET created_by = NULL WHERE created_by = ?`, [targetId])
+    await runQuery(`UPDATE incidents SET assigned_to = NULL WHERE assigned_to = ?`, [targetId])
+    await runQuery(`DELETE FROM audit_logs WHERE user_id = ?`, [targetId])
+    await runQuery(`DELETE FROM users WHERE id = ?`, [targetId])
+
+    await runQuery(`SET FOREIGN_KEY_CHECKS = 1`)
+
+    // Log the deletion under the admin's own user_id (target is already gone)
     await query('audit_logs', 'insert', {
       data: {
         action: 'DELETE_USER',
         user_id: req.user.id,
         resource_type: 'user',
         resource_id: targetId,
-        details: JSON.stringify({ 
-        deletedUsername: target.username, 
-        deletedFullname: target.fullname, 
-        deletedRole: target.role 
-      })
+        details: JSON.stringify({
+          deletedUsername: target.username,
+          deletedFullname: target.fullname,
+          deletedRole: target.role
+        })
       }
     })
 
     res.json({ message: 'User deleted successfully' })
   } catch (error) {
+    // Make sure FK checks are re-enabled even if something fails
+    try { await runQuery(`SET FOREIGN_KEY_CHECKS = 1`) } catch {}
     console.error('Delete user error:', error)
-    res.status(500).json({ message: 'Server error' })
+    res.status(500).json({ message: 'Server error', error: error.message })
   }
 })
 

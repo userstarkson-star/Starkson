@@ -10,7 +10,7 @@ const DEFAULTS = {
   priority: ['Low', 'Medium', 'High', 'Urgent'],
   incident_category: ['Phishing', 'Malware', 'Unauthorized Access', 'Data Exposure', 'Policy Violation', 'System Compromise', 'Other'],
   severity: ['Low', 'Medium', 'High', 'Critical'],
-  ticket_status: ['Assigned', 'In Progress', 'Waiting for User', 'Resolved', 'Closed', 'Converted to Incident'],
+  ticket_status: ['Assigned', 'In Progress', 'Waiting for User', 'Resolved', 'Closed'],
   incident_status: ['New', 'Triaged', 'Investigating', 'Contained', 'Recovered', 'Closed'],
 }
 
